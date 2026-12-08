@@ -1,0 +1,26 @@
+# secrets and local settings
+.env
+app/.env
+firebase-service-account.json
+google-services.json
+app/android/app/google-services.json
+
+# server data (created at runtime)
+server/data/
+logs/
+state.json
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# flutter / dart
+.dart_tool/
+.packages
+build/
+app/build/
+app/.dart_tool/
+*.iml
+.idea/
