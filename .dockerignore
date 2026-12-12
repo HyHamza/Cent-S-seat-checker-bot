@@ -1,0 +1,9 @@
+.git
+.env
+app
+docs
+server/data
+firebase-service-account.json
+server/firebase-service-account.json
+__pycache__
+*.pyc
