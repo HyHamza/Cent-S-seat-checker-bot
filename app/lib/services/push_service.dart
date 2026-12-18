@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -7,14 +8,63 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'api_service.dart';
 
+/// Channel ID for call-style insistent seat alerts.
+/// Using a versioned ID because Android caches channel audio settings once created.
+const String _callChannelId = 'seat_alerts_call_v1';
+const String _callChannelName = 'Seat Alerts (Call Ring)';
+const int _flagInsistent = 4; // Android Notification.FLAG_INSISTENT
+
+final FlutterLocalNotificationsPlugin _localNotifications =
+    FlutterLocalNotificationsPlugin();
+
+const AndroidNotificationChannel _callChannel = AndroidNotificationChannel(
+  _callChannelId,
+  _callChannelName,
+  description: 'Continuous call-style ringing alerts when a CEnT-S seat opens',
+  importance: Importance.max,
+  playSound: true,
+  enableVibration: true,
+  audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+);
+
+Future<void> _ensureLocalReady() async {
+  const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+  await _localNotifications.initialize(
+    const InitializationSettings(android: androidInit),
+    onDidReceiveNotificationResponse: _onNotificationAction,
+    onDidReceiveBackgroundNotificationResponse: _onNotificationAction,
+  );
+  await _localNotifications
+      .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>()
+      ?.createNotificationChannel(_callChannel);
+}
+
+@pragma('vm:entry-point')
+void _onNotificationAction(NotificationResponse response) {
+  if (response.id != null) {
+    _localNotifications.cancel(response.id!);
+  } else {
+    _localNotifications.cancelAll();
+  }
+}
+
+/// Top-level background handler for data-only FCM messages.
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+  await _ensureLocalReady();
+  debugPrint('[FCM] Background push received: ${message.data}');
+  await PushService.showCallAlert(message);
+}
+
 /// Handles push notifications on the phone.
 ///
 /// - Asks for notification permission
 /// - Gets the FCM token and sends it to the server
-/// - Shows a local notification when a push arrives in foreground
-///   (Android does not show FCM notifications by itself in foreground)
+/// - Shows a call-style insistent (looping ring + vibration) notification
+///   in foreground, background, and terminated states.
 class PushService {
-  static final _local = FlutterLocalNotificationsPlugin();
   static String? currentToken;
 
   static Future<void> init(ApiService api) async {
@@ -22,24 +72,8 @@ class PushService {
     await Firebase.initializeApp();
     debugPrint('[FCM] Firebase initialized');
 
-    // local notifications, used for foreground pushes
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    await _local.initialize(
-      const InitializationSettings(android: androidInit),
-    );
-
-    // the channel the server sends to (must match server/fcm.py)
-    const channel = AndroidNotificationChannel(
-      'seat_alerts',
-      'Seat alerts',
-      description: 'Alerts when a CEnT-S CENT@HOME seat opens',
-      importance: Importance.max,
-      playSound: true,
-    );
-    await _local
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(channel);
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    await _ensureLocalReady();
 
     final messaging = FirebaseMessaging.instance;
     final perm = await messaging.requestPermission(
@@ -67,8 +101,11 @@ class PushService {
       _register(api, token);
     });
 
-    // push arrived while the app is open: show it ourselves
-    FirebaseMessaging.onMessage.listen(_showForeground);
+    // push arrived while the app is open
+    FirebaseMessaging.onMessage.listen((message) {
+      debugPrint('[FCM] Foreground push received: ${message.data}');
+      showCallAlert(message);
+    });
   }
 
   static Future<void> _register(ApiService api, String token) async {
@@ -100,25 +137,49 @@ class PushService {
     }
   }
 
-  static Future<void> _showForeground(RemoteMessage message) async {
-    final notification = message.notification;
-    debugPrint(
-      '[FCM] Foreground push received: ${notification?.title ?? message.data}',
-    );
-    if (notification == null) return;
-    await _local.show(
-      message.hashCode,
-      notification.title,
-      notification.body,
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'seat_alerts',
-          'Seat alerts',
-          importance: Importance.max,
-          priority: Priority.high,
-          playSound: true,
-        ),
+  static Future<void> showCallAlert(RemoteMessage message) async {
+    final title =
+        message.notification?.title ??
+        message.data['title']?.toString() ??
+        'CEnT-S Seat Alert!';
+    final body =
+        message.notification?.body ??
+        message.data['body']?.toString() ??
+        'A seat just opened. Open now to book!';
+
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _callChannelId,
+        _callChannelName,
+        channelDescription:
+            'Continuous call-style ringing alerts when a CEnT-S seat opens',
+        importance: Importance.max,
+        priority: Priority.max,
+        category: AndroidNotificationCategory.call,
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        playSound: true,
+        enableVibration: true,
+        vibrationPattern: Int64List.fromList([0, 1200, 600, 1200, 600, 1200]),
+        fullScreenIntent: true,
+        ongoing: true,
+        autoCancel: true,
+        visibility: NotificationVisibility.public,
+        additionalFlags: Int32List.fromList(<int>[_flagInsistent]),
+        actions: const <AndroidNotificationAction>[
+          AndroidNotificationAction(
+            'dismiss_alert',
+            'Stop Alert',
+            cancelNotification: true,
+          ),
+        ],
       ),
+    );
+
+    await _localNotifications.show(
+      1001, // fixed ID so multiple alerts update rather than stacking infinite rings
+      title,
+      body,
+      details,
     );
   }
 }

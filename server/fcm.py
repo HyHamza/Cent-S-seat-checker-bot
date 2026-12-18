@@ -71,16 +71,18 @@ class PushSender:
 
         sent = 0
         bad_tokens = []
+        payload_data = {k: str(v) for k, v in (data or {}).items()}
+        payload_data["title"] = str(title)
+        payload_data["body"] = str(body)
+
         for token in tokens:
+            # Data-only high-priority message wakes up the Flutter background
+            # handler so the app can ring continuously like an incoming call.
             message = messaging.Message(
-                notification=messaging.Notification(title=title, body=body),
-                data={k: str(v) for k, v in (data or {}).items()},
+                data=payload_data,
                 android=messaging.AndroidConfig(
                     priority="high",
-                    notification=messaging.AndroidNotification(
-                        channel_id="seat_alerts",
-                        sound="default",
-                    ),
+                    ttl=60,
                 ),
                 token=token,
             )
