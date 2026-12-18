@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../config.dart';
 import '../services/api_service.dart';
 import '../services/push_service.dart';
 import '../theme.dart';
 
-/// Settings: server address, connection test, test notification.
+/// Settings: server address, connection test, FCM status, and test alert.
 class SettingsScreen extends StatefulWidget {
   final ApiService api;
   const SettingsScreen({super.key, required this.api});
@@ -34,22 +35,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _snack(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
-      ),
+      SnackBar(content: Text(message)),
     );
   }
 
   Future<void> _saveUrl() async {
+    HapticFeedback.lightImpact();
     await AppConfig.saveServerUrl(_urlController.text);
     _snack('Server address saved');
   }
 
   Future<void> _testConnection() async {
+    HapticFeedback.lightImpact();
     setState(() => _busy = true);
     await AppConfig.saveServerUrl(_urlController.text);
     final ok = await widget.api.ping();
@@ -59,6 +56,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _registerPhone() async {
+    HapticFeedback.lightImpact();
     setState(() => _busy = true);
     final ok = await PushService.registerAgain(widget.api);
     if (!mounted) return;
@@ -69,12 +67,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _testPush() async {
+    HapticFeedback.mediumImpact();
     setState(() => _busy = true);
     try {
       final sent = await widget.api.sendTestNotification();
       if (!mounted) return;
       _snack(sent > 0
-          ? 'Test notification sent to $sent phone(s)'
+          ? 'Test alert sent to $sent phone(s)'
           : 'No phones got it. Check Firebase setup on the server.');
     } catch (e) {
       if (!mounted) return;
@@ -85,34 +84,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokenReady = PushService.currentToken != null;
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 112),
       children: [
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Server address',
-                style: TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+              const Row(
+                children: [
+                  Icon(Icons.dns_rounded, size: 18, color: AppTheme.accent),
+                  SizedBox(width: 8),
+                  Text(
+                    'Server Connection',
+                    style: TextStyle(
+                      color: AppTheme.textMain,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               const Text(
-                'Where the seat checker server is running. '
-                'Default comes from the .env file.',
-                style: TextStyle(color: AppTheme.textSoft, height: 1.35),
+                'Backend address for live seat checks. Defaults to .env SERVER_URL.',
+                style: TextStyle(
+                  color: AppTheme.textMuted,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
               ),
               const SizedBox(height: 14),
               TextField(
                 controller: _urlController,
                 keyboardType: TextInputType.url,
-                style: const TextStyle(color: AppTheme.textMain),
+                style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
                 decoration: const InputDecoration(
-                  hintText: 'http://192.168.1.10:8000',
+                  hintText: 'https://your-server.coolify.app',
+                  prefixIcon: Icon(
+                    Icons.link_rounded,
+                    size: 18,
+                    color: AppTheme.textMuted,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -121,11 +136,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Expanded(
                     child: _button('Save', Icons.save_rounded, _saveUrl),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: _button(
-                      'Test connection',
-                      Icons.wifi_rounded,
+                      'Test ping',
+                      Icons.wifi_tethering_rounded,
                       _busy ? null : _testConnection,
                     ),
                   ),
@@ -134,15 +149,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
+                  const Icon(
+                    Icons.notifications_active_rounded,
+                    size: 18,
+                    color: AppTheme.accent,
+                  ),
+                  const SizedBox(width: 8),
                   const Text(
-                    'Notifications',
+                    'Push & Call Alerts',
                     style: TextStyle(
                       color: AppTheme.textMain,
                       fontSize: 16,
@@ -151,20 +172,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const Spacer(),
                   Pill(
-                    text: PushService.currentToken != null
-                        ? 'TOKEN READY'
-                        : 'NO TOKEN',
-                    color: PushService.currentToken != null
-                        ? AppTheme.good
-                        : AppTheme.warn,
+                    text: tokenReady ? 'ACTIVE' : 'PENDING',
+                    color: tokenReady ? AppTheme.good : AppTheme.warn,
                   ),
                 ],
               ),
               const SizedBox(height: 6),
               const Text(
-                'This phone registers itself automatically. '
-                'Use these buttons if something looks wrong.',
-                style: TextStyle(color: AppTheme.textSoft, height: 1.35),
+                'Seat alerts ring continuously like an incoming call until you tap Stop Alert.',
+                style: TextStyle(
+                  color: AppTheme.textMuted,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
               ),
               const SizedBox(height: 14),
               _button(
@@ -173,12 +193,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _busy ? null : _registerPhone,
                 fullWidth: true,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               _button(
                 'Send test notification',
-                Icons.notifications_active_rounded,
+                Icons.campaign_rounded,
                 _busy ? null : _testPush,
                 fullWidth: true,
+                accentColor: AppTheme.good,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        const GlassCard(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline_rounded, size: 17, color: AppTheme.textMuted),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Tip: Disable Battery Optimization for this app so alerts ring instantly even when killed.',
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
               ),
             ],
           ),
@@ -192,18 +233,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
     IconData icon,
     VoidCallback? onTap, {
     bool fullWidth = false,
+    Color accentColor = AppTheme.accent,
   }) {
     final button = FilledButton.icon(
       onPressed: onTap,
       icon: Icon(icon, size: 18),
-      label: Text(label),
+      label: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
       style: FilledButton.styleFrom(
-        backgroundColor: AppTheme.accent.withValues(alpha: 0.22),
+        backgroundColor: accentColor.withValues(alpha: 0.16),
         foregroundColor: AppTheme.textMain,
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        disabledBackgroundColor: Colors.white.withValues(alpha: 0.06),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppTheme.accent.withValues(alpha: 0.55)),
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: accentColor.withValues(alpha: 0.42)),
         ),
       ),
     );
