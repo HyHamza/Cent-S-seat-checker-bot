@@ -34,7 +34,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _error = null;
         _loading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _error = 'Cannot reach the server.';
@@ -58,42 +58,58 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ? const Center(
               child: CircularProgressIndicator(color: AppTheme.accent),
             )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
-              children: [
-                if (_error != null)
-                  GlassCard(
-                    child: Text(
-                      _error!,
-                      style: const TextStyle(color: AppTheme.textSoft),
+          : (_error != null || _alerts.isEmpty)
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
+                  children: [
+                    GlassCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _error ??
+                                'No alerts yet.\nWhen a CENT@HOME seat opens, it will show up here '
+                                    'and your phone will ring.',
+                            style: const TextStyle(
+                              color: AppTheme.textSoft,
+                              height: 1.45,
+                            ),
+                          ),
+                          if (_error != null) ...[
+                            const SizedBox(height: 12),
+                            TextButton.icon(
+                              onPressed: _load,
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  )
-                else if (_alerts.isEmpty)
-                  const GlassCard(
-                    child: Text(
-                      'No alerts yet.\nWhen a CENT@HOME seat opens, it will show up here '
-                      'and you will get a push notification.',
-                      style: TextStyle(color: AppTheme.textSoft, height: 1.4),
-                    ),
-                  )
-                else
-                  ..._alerts.map((alert) => Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _alertCard(alert),
-                      )),
-              ],
-            ),
+                  ],
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
+                  itemCount: _alerts.length,
+                  itemBuilder: (context, index) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _alertCard(_alerts[index]),
+                  ),
+                ),
     );
   }
 
   Widget _alertCard(AppNotification alert) {
     return GlassCard(
+      borderColor: alert.isSeatAlert
+          ? AppTheme.good.withValues(alpha: 0.45)
+          : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 44,
-            height: 44,
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: LinearGradient(
@@ -107,7 +123,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ? Icons.event_seat_rounded
                   : Icons.notifications_rounded,
               color: Colors.white,
-              size: 22,
+              size: 20,
             ),
           ),
           const SizedBox(width: 14),
@@ -115,15 +131,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  alert.title,
-                  style: const TextStyle(
-                    color: AppTheme.textMain,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        alert.title,
+                        style: const TextStyle(
+                          color: AppTheme.textMain,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Pill(
+                      text: alert.isSeatAlert ? 'SEAT' : 'TEST',
+                      color: alert.isSeatAlert ? AppTheme.good : AppTheme.accent,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 5),
                 Text(
                   alert.body,
                   style: const TextStyle(
@@ -131,11 +158,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 7),
                 Text(
                   _timeText(alert.createdAt),
-                  style: TextStyle(
-                    color: AppTheme.textSoft.withOpacity(0.75),
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
                     fontSize: 12,
                   ),
                 ),

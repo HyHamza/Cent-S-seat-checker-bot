@@ -139,13 +139,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Notifications',
-                style: TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                children: [
+                  const Text(
+                    'Notifications',
+                    style: TextStyle(
+                      color: AppTheme.textMain,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  Pill(
+                    text: PushService.currentToken != null
+                        ? 'TOKEN READY'
+                        : 'NO TOKEN',
+                    color: PushService.currentToken != null
+                        ? AppTheme.good
+                        : AppTheme.warn,
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               const Text(
@@ -185,12 +198,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       icon: Icon(icon, size: 18),
       label: Text(label),
       style: FilledButton.styleFrom(
-        backgroundColor: AppTheme.accent.withOpacity(0.22),
+        backgroundColor: AppTheme.accent.withValues(alpha: 0.22),
         foregroundColor: AppTheme.textMain,
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppTheme.accent.withOpacity(0.55)),
+          side: BorderSide(color: AppTheme.accent.withValues(alpha: 0.55)),
         ),
       ),
     );

@@ -1,18 +1,21 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
-/// App colors and the glass look.
-/// Dark gradient background + frosted glass cards + big round corners.
+/// App colors and the lightweight frosted-glass look.
+/// Uses translucent gradients + crisp borders instead of heavy GPU BackdropFilters
+/// so scrolling stays 60fps even on budget Android devices.
 class AppTheme {
-  static const bgTop = Color(0xFF0B1026);
-  static const bgBottom = Color(0xFF1B1145);
+  static const bgTop = Color(0xFF0A0F24);
+  static const bgBottom = Color(0xFF17103B);
+  static const cardTop = Color(0xD91A2244);
+  static const cardBottom = Color(0xCC121733);
   static const accent = Color(0xFF22D3EE); // cyan
   static const accent2 = Color(0xFF8B5CF6); // violet
   static const good = Color(0xFF34D399); // green = seat available
-  static const bad = Color(0xFFF87171); // red = problem
+  static const bad = Color(0xFFF87171); // red = full / problem
+  static const warn = Color(0xFFFBBF24); // amber = pending
   static const textMain = Colors.white;
-  static const textSoft = Color(0xB3FFFFFF); // white 70%
+  static const textSoft = Color(0xB8FFFFFF); // white 72%
+  static const textMuted = Color(0x80FFFFFF); // white 50%
 
   static ThemeData get theme {
     return ThemeData(
@@ -27,28 +30,31 @@ class AppTheme {
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: textMain,
           fontSize: 22,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.3,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white.withOpacity(0.08),
-        hintStyle: const TextStyle(color: textSoft),
+        fillColor: Colors.white.withValues(alpha: 0.07),
+        hintStyle: const TextStyle(color: textMuted),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: Colors.white.withOpacity(0.18)),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: Colors.white.withOpacity(0.18)),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: accent),
+          borderSide: const BorderSide(color: accent, width: 1.5),
         ),
       ),
     );
@@ -64,33 +70,43 @@ class AppTheme {
       );
 }
 
-/// A frosted glass card: blur + soft white fill + thin light border.
+/// Lightweight frosted card: translucent gradient + crisp 1px border, zero blur overhead.
 class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final Color? borderColor;
 
   const GlassCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(18),
+    this.borderColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.08),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.white.withOpacity(0.16)),
-          ),
-          child: child,
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.cardTop, AppTheme.cardBottom],
         ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: borderColor ?? Colors.white.withValues(alpha: 0.13),
+          width: borderColor != null ? 1.4 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (borderColor ?? Colors.black).withValues(alpha: 0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
+      child: child,
     );
   }
 }
@@ -107,9 +123,9 @@ class Pill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.18),
+        color: color.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withOpacity(0.5)),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Text(
         text,
@@ -117,7 +133,7 @@ class Pill extends StatelessWidget {
           color: color,
           fontSize: 11,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.6,
+          letterSpacing: 0.5,
         ),
       ),
     );

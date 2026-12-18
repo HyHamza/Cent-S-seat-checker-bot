@@ -27,7 +27,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _load();
-    // keep the screen fresh without the user doing anything
     _timer = Timer.periodic(const Duration(seconds: 30), (_) => _load());
   }
 
@@ -39,8 +38,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _load() async {
     try {
-      final status = await widget.api.fetchStatus();
-      final seats = await widget.api.fetchSeats();
+      final results = await Future.wait([
+        widget.api.fetchStatus(),
+        widget.api.fetchSeats(),
+      ]);
+      final status = results[0] as CheckerStatus;
+      final seats = List<Seat>.from(results[1] as List<Seat>)
+        ..sort((a, b) {
+          if (a.available == b.available) return 0;
+          return a.available ? -1 : 1;
+        });
+
       if (!mounted) return;
       setState(() {
         _status = status;
@@ -48,7 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _error = null;
         _loading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _error = 'Cannot reach the server.\nCheck SERVER_URL in .env or Settings.';
@@ -58,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _timeText(String? iso) {
-    if (iso == null) return 'never';
+    if (iso == null) return 'Never';
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
     return DateFormat('d MMM, h:mm a').format(dt.toLocal());
@@ -69,11 +77,45 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       color: AppTheme.accent,
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 110),
+        itemCount: _loading || _seats.isEmpty ? 3 : _seats.length + 2,
+        itemBuilder: (context, index) {
+          if (index == 0) return _statusCard();
+          if (index == 1) return _sectionHeader();
+
+          if (_loading) {
+            return const Padding(
+              padding: EdgeInsets.all(36),
+              child: Center(
+                child: CircularProgressIndicator(color: AppTheme.accent),
+              ),
+            );
+          }
+
+          if (_seats.isEmpty) {
+            return const GlassCard(
+              child: Text(
+                'No CENT@HOME sessions on the calendar right now.',
+                style: TextStyle(color: AppTheme.textSoft),
+              ),
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _seatCard(_seats[index - 2]),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _sectionHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 20, 2, 12),
+      child: Row(
         children: [
-          _statusCard(),
-          const SizedBox(height: 22),
           const Text(
             'CENT@HOME sessions',
             style: TextStyle(
@@ -82,26 +124,12 @@ class _HomeScreenState extends State<HomeScreen> {
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 12),
-          if (_loading)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32),
-                child: CircularProgressIndicator(color: AppTheme.accent),
-              ),
-            )
-          else if (_seats.isEmpty)
-            const GlassCard(
-              child: Text(
-                'No CENT@HOME sessions on the calendar right now.',
-                style: TextStyle(color: AppTheme.textSoft),
-              ),
-            )
-          else
-            ..._seats.map((seat) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _seatCard(seat),
-                )),
+          const Spacer(),
+          if (_seats.isNotEmpty)
+            Text(
+              '${_seats.length} total',
+              style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
+            ),
         ],
       ),
     );
@@ -110,52 +138,99 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _statusCard() {
     final status = _status;
     final available = status?.availableCount ?? 0;
+    final dotColor = _error != null
+        ? AppTheme.bad
+        : (status?.lastCheckOk == true ? AppTheme.good : AppTheme.warn);
+
     return GlassCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
+      borderColor: available > 0
+          ? AppTheme.good.withValues(alpha: 0.65)
+          : (_error != null ? AppTheme.bad.withValues(alpha: 0.45) : null),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 12,
-                height: 12,
+                width: 11,
+                height: 11,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: _error != null
-                      ? AppTheme.bad
-                      : (status?.lastCheckOk == true
-                          ? AppTheme.good
-                          : Colors.amber),
+                  color: dotColor,
+                  boxShadow: [
+                    BoxShadow(
+                      color: dotColor.withValues(alpha: 0.6),
+                      blurRadius: 8,
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 10),
-              Text(
-                _error != null
-                    ? 'Server not reachable'
-                    : 'Checker is running',
-                style: const TextStyle(
-                  color: AppTheme.textMain,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Text(
+                  _error != null
+                      ? 'Server not reachable'
+                      : (available > 0 ? 'Seat available now!' : 'Watching live'),
+                  style: const TextStyle(
+                    color: AppTheme.textMain,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (available > 0)
-                Pill(text: '$available AVAILABLE', color: AppTheme.good),
+                Pill(text: '$available OPEN', color: AppTheme.good)
+              else if (status != null)
+                Pill(
+                  text: status.pushEnabled ? 'PUSH ON' : 'PUSH OFF',
+                  color: status.pushEnabled ? AppTheme.accent : AppTheme.bad,
+                ),
+              const SizedBox(width: 4),
+              IconButton(
+                onPressed: _load,
+                tooltip: 'Refresh now',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(
+                  Icons.refresh_rounded,
+                  color: AppTheme.textSoft,
+                  size: 20,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 14),
           if (_error != null)
             Text(_error!, style: const TextStyle(color: AppTheme.textSoft))
           else ...[
-            _row('Last check', _timeText(status?.lastCheckAt)),
-            _row('Checks every', '${status?.checkIntervalSeconds ?? 60} seconds'),
-            _row('Sessions watched', '${status?.homeRows ?? 0}'),
-            _row('Phones registered', '${status?.registeredPhones ?? 0}'),
-            _row(
-              'Push notifications',
-              status?.pushEnabled == true ? 'On' : 'Off (Firebase not set up)',
+            Row(
+              children: [
+                Expanded(
+                  child: _statTile('Last check', _timeText(status?.lastCheckAt)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _statTile(
+                    'Interval',
+                    'Every ${status?.checkIntervalSeconds ?? 60}s',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _statTile('Sessions', '${status?.homeRows ?? 0} @HOME'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _statTile(
+                    'Phones',
+                    '${status?.registeredPhones ?? 0} registered',
+                  ),
+                ),
+              ],
             ),
           ],
         ],
@@ -163,18 +238,30 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _row(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
+  Widget _statTile(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: AppTheme.textSoft)),
-          const Spacer(),
+          Text(
+            label,
+            style: const TextStyle(color: AppTheme.textMuted, fontSize: 11),
+          ),
+          const SizedBox(height: 3),
           Text(
             value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: AppTheme.textMain,
-              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -184,6 +271,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _seatCard(Seat seat) {
     return GlassCard(
+      borderColor:
+          seat.available ? AppTheme.good.withValues(alpha: 0.7) : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -195,7 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   seat.university,
                   style: const TextStyle(
                     color: AppTheme.textMain,
-                    fontSize: 16,
+                    fontSize: 15.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -207,14 +296,30 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            '${seat.city}  ·  Test ${seat.date}',
-            style: const TextStyle(color: AppTheme.textSoft),
+          Row(
+            children: [
+              const Icon(Icons.location_on_outlined,
+                  size: 14, color: AppTheme.textMuted),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  '${seat.city}  ·  Test ${seat.date}',
+                  style: const TextStyle(color: AppTheme.textSoft, fontSize: 13),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            'Booking deadline: ${seat.bookingDeadline}',
-            style: const TextStyle(color: AppTheme.textSoft),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.schedule_rounded,
+                  size: 14, color: AppTheme.textMuted),
+              const SizedBox(width: 4),
+              Text(
+                'Deadline: ${seat.bookingDeadline}',
+                style: const TextStyle(color: AppTheme.textSoft, fontSize: 13),
+              ),
+            ],
           ),
         ],
       ),
