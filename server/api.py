@@ -10,12 +10,15 @@ Endpoints:
   POST /api/test-notification  send a test push to all phones
 """
 
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+log = logging.getLogger("seat-checker")
 
 
 class RegisterBody(BaseModel):
@@ -71,23 +74,42 @@ def create_app(store, push, config):
 
     @app.post("/api/register")
     def register(body: RegisterBody):
-        if not body.token.strip():
+        token = body.token.strip()
+        if not token:
+            log.warning("FCM register rejected: empty token")
             raise HTTPException(400, "token is empty")
-        is_new = store.add_token(body.token.strip(), body.device_name, now_iso())
+        is_new = store.add_token(token, body.device_name, now_iso())
+        log.info(
+            "FCM register: device=%s new=%s total_phones=%d token=%s...",
+            body.device_name or "unknown",
+            is_new,
+            len(store.all_tokens()),
+            token[:12],
+        )
         return {"ok": True, "new": is_new}
 
     @app.post("/api/unregister")
     def unregister(body: TokenBody):
-        removed = store.remove_token(body.token.strip())
+        token = body.token.strip()
+        removed = store.remove_token(token)
+        log.info(
+            "FCM unregister: removed=%s total_phones=%d token=%s...",
+            removed,
+            len(store.all_tokens()),
+            token[:12],
+        )
         return {"ok": True, "removed": removed}
 
     @app.post("/api/test-notification")
     def test_notification(x_api_key: str | None = Header(default=None)):
         # only check the key if one is set in .env
         if config["api_key"] and x_api_key != config["api_key"]:
+            log.warning("test-notification rejected: wrong or missing X-API-Key")
             raise HTTPException(401, "wrong or missing X-API-Key")
+        tokens = store.all_tokens()
+        log.info("test-notification requested for %d registered phone(s)", len(tokens))
         sent, bad = push.send(
-            store.all_tokens(),
+            tokens,
             "Test notification",
             "Seat checker is working. You will get an alert when a seat opens.",
             {"type": "test"},

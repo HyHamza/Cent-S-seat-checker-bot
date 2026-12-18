@@ -2,6 +2,7 @@
 .env
 app/.env
 firebase-service-account.json
+*-firebase-adminsdk-*.json
 google-services.json
 app/android/app/google-services.json
 

@@ -1,12 +1,16 @@
 """Sends push notifications through Firebase Cloud Messaging (FCM).
 
-Needs a Firebase service account key file. The path comes from the
-FIREBASE_CREDENTIALS value in .env. Setup steps: docs/FCM_SETUP.md
+Needs a Firebase service account key. FIREBASE_CREDENTIALS in .env can be:
+- a path to the JSON key file (e.g. ./firebase-service-account.json), OR
+- the raw JSON string itself (handy for Coolify / Docker env vars).
+
+Setup steps: docs/FCM_SETUP.md
 
 If Firebase is not set up, the bot still runs fine. It just logs
 "push skipped" instead of sending.
 """
 
+import json
 import logging
 import os
 
@@ -14,25 +18,40 @@ log = logging.getLogger("seat-checker")
 
 
 class PushSender:
-    def __init__(self, credentials_path):
+    def __init__(self, credentials_value):
         self.ready = False
-        if not credentials_path or not os.path.exists(credentials_path):
+        raw = (credentials_value or "").strip()
+        if not raw:
             log.warning(
-                "Firebase key not found (%s). Push notifications are OFF. "
-                "See docs/FCM_SETUP.md",
-                credentials_path,
+                "FIREBASE_CREDENTIALS is empty. Push notifications are OFF. "
+                "See docs/FCM_SETUP.md"
             )
             return
+
         try:
             import firebase_admin
             from firebase_admin import credentials
 
+            if raw.startswith("{"):
+                info = json.loads(raw)
+                cred = credentials.Certificate(info)
+                source = "env JSON"
+            else:
+                if not os.path.exists(raw):
+                    log.warning(
+                        "Firebase key file not found (%s). Push notifications are OFF. "
+                        "See docs/FCM_SETUP.md",
+                        raw,
+                    )
+                    return
+                cred = credentials.Certificate(raw)
+                source = f"file ({raw})"
+
             if not firebase_admin._apps:
-                cred = credentials.Certificate(credentials_path)
                 firebase_admin.initialize_app(cred)
             self.ready = True
-            log.info("Firebase ready, push notifications are ON")
-        except Exception as exc:  # bad key file, missing package, etc.
+            log.info("Firebase ready (%s), push notifications are ON", source)
+        except Exception as exc:  # bad key/JSON, missing package, etc.
             log.error("Firebase setup failed: %s", exc)
 
     def send(self, tokens, title, body, data=None):

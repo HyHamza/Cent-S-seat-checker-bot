@@ -18,7 +18,9 @@ class PushService {
   static String? currentToken;
 
   static Future<void> init(ApiService api) async {
+    debugPrint('[FCM] Initializing Firebase...');
     await Firebase.initializeApp();
+    debugPrint('[FCM] Firebase initialized');
 
     // local notifications, used for foreground pushes
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -40,15 +42,27 @@ class PushService {
         ?.createNotificationChannel(channel);
 
     final messaging = FirebaseMessaging.instance;
-    await messaging.requestPermission(alert: true, badge: true, sound: true);
+    final perm = await messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+    debugPrint('[FCM] Notification permission: ${perm.authorizationStatus.name}');
 
     // register this phone with the server
     currentToken = await messaging.getToken();
     if (currentToken != null) {
+      final preview = currentToken!.length > 12
+          ? '${currentToken!.substring(0, 12)}...'
+          : currentToken!;
+      debugPrint('[FCM] Got token: $preview');
       await _register(api, currentToken!);
+    } else {
+      debugPrint('[FCM] Warning: getToken() returned null');
     }
     // token can change; keep the server updated
     messaging.onTokenRefresh.listen((token) {
+      debugPrint('[FCM] Token refreshed, re-registering with server...');
       currentToken = token;
       _register(api, token);
     });
@@ -61,10 +75,10 @@ class PushService {
     try {
       final name = Platform.isAndroid ? 'Android phone' : Platform.operatingSystem;
       await api.registerToken(token, name);
-      debugPrint('FCM token registered with server');
+      debugPrint('[FCM] Token registered with server ($name)');
     } catch (e) {
       // server may be off right now; Settings has a retry button
-      debugPrint('Could not register FCM token: $e');
+      debugPrint('[FCM] Could not register token with server: $e');
     }
   }
 
@@ -72,16 +86,25 @@ class PushService {
   static Future<bool> registerAgain(ApiService api) async {
     try {
       currentToken ??= await FirebaseMessaging.instance.getToken();
-      if (currentToken == null) return false;
-      await api.registerToken(currentToken!, 'Android phone');
+      if (currentToken == null) {
+        debugPrint('[FCM] registerAgain failed: token is null');
+        return false;
+      }
+      final name = Platform.isAndroid ? 'Android phone' : Platform.operatingSystem;
+      await api.registerToken(currentToken!, name);
+      debugPrint('[FCM] Manual re-registration succeeded ($name)');
       return true;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[FCM] Manual re-registration failed: $e');
       return false;
     }
   }
 
   static Future<void> _showForeground(RemoteMessage message) async {
     final notification = message.notification;
+    debugPrint(
+      '[FCM] Foreground push received: ${notification?.title ?? message.data}',
+    );
     if (notification == null) return;
     await _local.show(
       message.hashCode,
